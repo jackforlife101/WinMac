@@ -169,7 +169,19 @@ impl Lower<'_> {
                         let hi = self.max_min_half(true, a, b);
                         let lo = self.max_min_half(false, a, b);
                         let mid = self.max_min_half(false, hi, d);
-                        self.max_min_half(true, lo, mid)
+                        let median = self.max_min_half(true, lo, mid);
+                        // With a NaN the least of the others, as [`Lower::med3_fast_minmax`]: a clamp's low end, where
+                        // the above gives its high end. On the bits, which no compiler folds away.
+                        let least = self.max_min_half(false, lo, d);
+                        let mut nan = None;
+                        for x in [a, b, d] {
+                            let bits = self.bits_of(x);
+                            let (size, inf) = (self.s.m.i32(0x7FFF), self.s.m.i32(0x7C00));
+                            let bits = self.s.m.bin(c, Bin::And, bits, size);
+                            let is = self.s.m.cmp(c, pred::IUGT, bits, inf);
+                            nan = Some(nan.map_or(is, |n| self.s.m.bin(c, Bin::Or, n, is)));
+                        }
+                        self.s.m.select(c, nan.expect("three operands"), least, median)
                     }
                     _ => {
                         let acc = if name == "v_fmac_f16" {

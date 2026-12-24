@@ -3292,13 +3292,15 @@ impl<'a> Lower<'a> {
     fn f16_toward_zero(&mut self, f: V) -> V {
         let c = self.cur;
         if self.x.mac.dxil_fast_math {
-            if self.native16() {
+            let h = if self.native16() {
                 self.s.flags |= flags::NATIVE16;
                 let ht = self.s.m.half();
                 let h = self.s.m.cast(c, Cast::FpTrunc, f, ht);
-                return self.bits_of(h);
-            }
-            return self.f32_to_f16(c, f);
+                self.bits_of(h)
+            } else {
+                self.f32_to_f16(c, f)
+            };
+            return self.finite_half(f, h);
         }
         let h = self.f32_to_f16(c, f);
         let back = self.f16_to_f32(c, h);

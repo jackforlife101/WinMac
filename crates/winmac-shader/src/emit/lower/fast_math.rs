@@ -220,6 +220,21 @@ impl Lower<'_> {
         self.s.m.select(c, nan, least, median)
     }
 
+    /// The half `h` the f32 `f` was rounded to nearest to, for a rounding toward zero: to nearest is close enough,
+    /// but not where that is infinity. Finite from 65520 on, one step back is 65504.
+    pub(super) fn finite_half(&mut self, f: V, h: V) -> V {
+        let c = self.cur;
+        let bits = self.as_int(f);
+        let (size, top) = (self.s.m.i32(0x7FFF_FFFF), self.s.m.i32(0x477F_F000));
+        let above = self.s.m.bin(c, Bin::And, bits, size);
+        let above = self.s.m.bin(c, Bin::Sub, above, top);
+        let to_infinity = self.s.m.i32(0x7F80_0000 - 0x477F_F000);
+        let big = self.s.m.cmp(c, pred::IULT, above, to_infinity);
+        let one = self.s.m.i32(1);
+        let largest = self.s.m.bin(c, Bin::Sub, h, one);
+        self.s.m.select(c, big, largest, h)
+    }
+
     /// `r`, or `zero` where a factor is zero (`Mac::fast_legacy_mul`): only an infinite or NaN factor makes the
     /// host's product with zero anything else, so each is tested only where the program makes the other one
     /// itself ([`Module::may_be_infinite`]); with the switch off every factor is.

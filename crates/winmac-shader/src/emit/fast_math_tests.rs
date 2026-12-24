@@ -608,9 +608,8 @@ fn dxil_fast_math_simplifies_emulated_lowerings() {
     let cvt_flr = [0x7E00_1B01u32];
     // v_cvt_rpi_i32_f32 v0, v1 (VOP1 opcode 0x0C)
     let cvt_rpi = [0x7E00_1901u32];
-    // v_cvt_pkrtz_f16_f32 v0, v1, v2 (VOP2 opcode 0x2F)
-    let pkrtz = [vop2(0x2F, 0, vg(1), 2)];
-    // Not v_fract_f32: the shorter form reached 1.
+    // Not v_cvt_pkrtz_f16_f32: keeping a finite value finite costs what the shorter form saves (f16_host_tests).
+    // Nor v_fract_f32: the shorter form reached 1.
     // v_add_f32 v0, v1, v2 mul:2 (VOP3 opcode 0x103, omod=1 in bits 59..60 -> word1 bit 27)
     let add_omod: [u32; 2] = [0xD503_0000, 0x101 | (0x102 << 9) | (1 << 27)];
     for (label, words) in [
@@ -618,7 +617,6 @@ fn dxil_fast_math_simplifies_emulated_lowerings() {
         ("v_sin_f32", &sin_f32[..]),
         ("v_cvt_flr_i32_f32", &cvt_flr[..]),
         ("v_cvt_rpi_i32_f32", &cvt_rpi[..]),
-        ("v_cvt_pkrtz_f16_f32", &pkrtz[..]),
         ("v_add_f32 mul:2", &add_omod[..]),
     ] {
         let base = lowered(words, strict);

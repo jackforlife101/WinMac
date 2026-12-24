@@ -1047,6 +1047,56 @@ mod gpu {
         }
     }
 
+    /// With every fast switch on, an invalid value is still clamped to the low end and a bright one still ends at the
+    /// largest finite half: as +max or infinity they spread through whatever keeps its history.
+    #[cfg(windows)]
+    #[test]
+    fn the_fast_forms_keep_clamps_and_the_largest_half() {
+        let _one = super::super::valu_tests::ONE_AT_A_TIME.lock().unwrap_or_else(|e| e.into_inner());
+        let fast = Mac { native_f16: true, fast_minmax: true, fast_math: true, dxil_fast_math: true, ..Mac::default() };
+        // v_med3_f16 v5, v1, v2, v3
+        let med3 = probe(&vop3(0x357, 5, [v(1), v(2), v(3)], false), fast);
+        // v_cvt_pkrtz_f16_f32 v5, v1, v2
+        let pack = probe(&[0x2F << 25 | 5 << 17 | 2 << 9 | u32::from(v(1))], fast);
+        let (nan, one, max) = (0x7E00u32, 0x3C00u32, 0x7BFFu32);
+        let mut clamps = Vec::new();
+        for hi in [one, max] {
+            for x in [[nan, 0, hi], [nan, hi, 0], [0, nan, hi], [hi, nan, 0], [0, hi, nan], [hi, 0, nan]] {
+                clamps.push(([x[0], x[1], x[2], 0], 0));
+            }
+            clamps.push(([0x4000, 0, hi, 0], if hi == one { one } else { 0x4000 }));
+            clamps.push(([0xC000, hi, 0, 0], 0));
+        }
+        let f = |x: f32| x.to_bits();
+        let packs = [
+            ([f(65520.0), f(-65520.0), 0, 0], 0xFBFF_7BFF),
+            ([f(1e9), f(f32::MAX), 0, 0], 0x7BFF_7BFF),
+            ([f(65504.0), f(65519.0), 0, 0], 0x7BFF_7BFF),
+            ([f(f32::INFINITY), f(f32::NEG_INFINITY), 0, 0], 0xFC00_7C00),
+            ([f(1.0), f(-2.0), 0, 0], 0xC000_3C00u32),
+        ];
+        let mut ran = 0;
+        for (label, warp) in [("hardware", false), ("warp", true)] {
+            let host = match Host::new(warp) {
+                Ok(host) => host,
+                Err(e) => {
+                    eprintln!("no SM 6.6 {label} device ({e}); skipped");
+                    continue;
+                }
+            };
+            ran += 1;
+            let inputs: Vec<_> = clamps.iter().map(|c| c.0).collect();
+            for ((x, want), got) in clamps.iter().zip(run(&host, &med3, &inputs)) {
+                assert_eq!(got[0] & 0xFFFF, *want, "{label}: v_med3_f16 of {x:x?}");
+            }
+            let inputs: Vec<_> = packs.iter().map(|c| c.0).collect();
+            for ((x, want), got) in packs.iter().zip(run(&host, &pack, &inputs)) {
+                assert_eq!(got[0], *want, "{label}: v_cvt_pkrtz_f16_f32 of {x:x?}");
+            }
+        }
+        eprintln!("the fast forms ran on {ran} hosts");
+    }
+
     /// A fraction stays below 1 with every fast switch on: the title takes it for an index and divides by what is left.
     #[cfg(windows)]
     #[test]
