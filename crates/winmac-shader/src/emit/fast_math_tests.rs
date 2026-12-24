@@ -602,8 +602,6 @@ fn dxil_fast_math_simplifies_emulated_lowerings() {
     let strict = Mac { native_f16: true, f16_host: true, ..Mac::default() };
     // v_cvt_f32_u32 v0, v1 (VOP1 opcode 0x06)
     let cvt_u32 = [0x7E00_0D01u32];
-    // v_fract_f32 v0, v1 (VOP1 opcode 0x20)
-    let fract_f32 = [0x7E00_4101u32];
     // v_sin_f32 v0, v1 (VOP1 opcode 0x35)
     let sin_f32 = [0x7E00_6B01u32];
     // v_cvt_flr_i32_f32 v0, v1 (VOP1 opcode 0x0D)
@@ -612,11 +610,11 @@ fn dxil_fast_math_simplifies_emulated_lowerings() {
     let cvt_rpi = [0x7E00_1901u32];
     // v_cvt_pkrtz_f16_f32 v0, v1, v2 (VOP2 opcode 0x2F)
     let pkrtz = [vop2(0x2F, 0, vg(1), 2)];
+    // Not v_fract_f32: the shorter form reached 1.
     // v_add_f32 v0, v1, v2 mul:2 (VOP3 opcode 0x103, omod=1 in bits 59..60 -> word1 bit 27)
     let add_omod: [u32; 2] = [0xD503_0000, 0x101 | (0x102 << 9) | (1 << 27)];
     for (label, words) in [
         ("v_cvt_f32_u32", &cvt_u32[..]),
-        ("v_fract_f32", &fract_f32[..]),
         ("v_sin_f32", &sin_f32[..]),
         ("v_cvt_flr_i32_f32", &cvt_flr[..]),
         ("v_cvt_rpi_i32_f32", &cvt_rpi[..]),

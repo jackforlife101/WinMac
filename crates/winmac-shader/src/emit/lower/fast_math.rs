@@ -246,9 +246,6 @@ impl Lower<'_> {
     /// `below_one` prevents drivers (observed on NVIDIA) from folding
     /// `r > k ? k : r` into `minNum` (`FMNMX`) and swallowing NaN.
     pub(super) fn fract(&mut self, a: V, threshold: f32, below_one: f32) -> V {
-        if self.x.mac.dxil_fast_math {
-            return self.unary(22, a);
-        }
         let c = self.cur;
         let r = self.unary(22, a);
         let limit = self.s.m.f32(threshold.to_bits());

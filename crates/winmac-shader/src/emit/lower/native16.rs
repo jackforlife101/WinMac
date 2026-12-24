@@ -133,7 +133,14 @@ impl Lower<'_> {
             "v_rsq_f16" => self.unary_half(25, a),
             "v_log_f16" => self.unary_half(23, a),
             "v_exp_f16" => self.unary_half(21, a),
-            "v_fract_f16" => self.unary_half(22, a),
+            "v_fract_f16" => {
+                // Below 1 as the console's ([`Lower::fract`]).
+                let r = self.unary_half(22, a);
+                let (one, below) = (self.s.m.i32(0x3C00), self.s.m.i32(0x3BFF));
+                let (one, below) = (self.half_of(one), self.half_of(below));
+                let over = self.s.m.cmp(c, pred::OGE, r, one);
+                self.s.m.select(c, over, below, r)
+            }
             "v_trunc_f16" => self.unary_half(29, a),
             "v_floor_f16" => self.unary_half(27, a),
             "v_ceil_f16" => self.unary_half(28, a),

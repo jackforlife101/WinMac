@@ -1047,6 +1047,42 @@ mod gpu {
         }
     }
 
+    /// A fraction stays below 1 with every fast switch on: the title takes it for an index and divides by what is left.
+    #[cfg(windows)]
+    #[test]
+    fn the_fast_fraction_stays_below_one() {
+        let _one = super::super::valu_tests::ONE_AT_A_TIME.lock().unwrap_or_else(|e| e.into_inner());
+        let fast = Mac { native_f16: true, fast_minmax: true, fast_math: true, dxil_fast_math: true, ..Mac::default() };
+        // v5 = fract(v1), v6 = fract(v2) of halves, v7 = fract(v3)
+        let body = [vop1(0x020, 5, v(1)), vop1(0x05F, 6, v(2)), vop1(0x020, 7, v(3))];
+        let f = |x: f32| x.to_bits();
+        let cases = [
+            ([0xB300_0000, 0x9000, f(1.25), 0], [0x3F7F_FFFF, 0x3BFF, f(0.25), 0]),
+            ([0x8080_0000, 0x8001, f(-0.25), 0], [0x3F7F_FFFF, 0x3BFF, f(0.75), 0]),
+            ([f(2.5), 0x4100, 0, 0], [f(0.5), 0x3800, 0, 0]),
+        ];
+        let inputs: Vec<_> = cases.iter().map(|c| c.0).collect();
+        let mut wrong = Vec::new();
+        for (label, warp) in [("hardware", false), ("warp", true)] {
+            let host = match Host::new(warp) {
+                Ok(host) => host,
+                Err(e) => {
+                    eprintln!("no SM 6.6 {label} device ({e}); skipped");
+                    continue;
+                }
+            };
+            for (forms, mac) in [("exact", Mac::default()), ("fast", fast)] {
+                for ((x, want), mut got) in cases.iter().zip(run(&host, &probe(&body, mac), &inputs)) {
+                    got[1] &= 0xFFFF;
+                    if got != *want {
+                        wrong.push(format!("{label}, {forms}: {x:x?} gives {got:x?}, want {want:x?}"));
+                    }
+                }
+            }
+        }
+        assert!(wrong.is_empty(), "{}", wrong.join("\n"));
+    }
+
     /// A legacy multiply by zero is zero whatever the other factor, with every fast switch on too: the title normalizes
     /// a vector of no length and raises zero to a power through it, zero times infinity.
     #[cfg(windows)]
