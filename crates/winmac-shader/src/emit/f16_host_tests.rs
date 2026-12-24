@@ -1047,6 +1047,60 @@ mod gpu {
         }
     }
 
+    /// A legacy multiply by zero is zero whatever the other factor, with every fast switch on too: the title normalizes
+    /// a vector of no length and raises zero to a power through it, zero times infinity.
+    #[cfg(windows)]
+    #[test]
+    fn the_fast_legacy_multiply_by_zero_is_zero() {
+        let _one = super::super::valu_tests::ONE_AT_A_TIME.lock().unwrap_or_else(|e| e.into_inner());
+        let fast = Mac {
+            native_f16: true,
+            fast_minmax: true,
+            fast_math: true,
+            dxil_fast_math: true,
+            fast_legacy_mul: true,
+            ..Mac::default()
+        };
+        let vop2 = |op: u32, d: u32, a: u32, b: u32| op << 25 | d << 17 | b << 9 | a;
+        let mut body = vec![
+            // v5 = v1 * rcp(v2), v6 = v1 * rsq(v1), both legacy
+            vop1(0x02A, 9, v(2)),
+            vop2(0x07, 5, v(1).into(), 9),
+            vop1(0x02E, 10 + 1, v(1)),
+            vop2(0x07, 6, v(1).into(), 11),
+        ];
+        // v7 = v1 * rcp(v2) + v3, legacy; v8 = v2 to the power v1
+        body.extend(vop3(0x140, 7, [v(1), v(9), v(3)], false));
+        body.extend([vop1(0x027, 12, v(2)), vop2(0x07, 12, v(1).into(), 12), vop1(0x025, 8, v(12))]);
+        let f = |x: f32| x.to_bits();
+        let inf = f(f32::INFINITY);
+        let cases = [
+            ([0, 0, f(3.0), 0], [0, 0, f(3.0), f(1.0)]),
+            ([f(4.0), f(2.0), f(3.0), 0], [f(2.0), f(2.0), f(5.0), f(16.0)]),
+            ([f(4.0), 0, f(3.0), 0], [inf, f(2.0), inf, 0]),
+        ];
+        let inputs: Vec<_> = cases.iter().map(|c| c.0).collect();
+        let mut wrong = Vec::new();
+        for (label, warp) in [("hardware", false), ("warp", true)] {
+            let host = match Host::new(warp) {
+                Ok(host) => host,
+                Err(e) => {
+                    eprintln!("no SM 6.6 {label} device ({e}); skipped");
+                    continue;
+                }
+            };
+            for (forms, mac) in [("exact", Mac::default()), ("fast", fast)] {
+                for ((x, want), got) in cases.iter().zip(run(&host, &probe(&body, mac), &inputs)) {
+                    let same = |g: u32, w: u32| g == w || f32::from_bits(g).is_nan() && f32::from_bits(w).is_nan();
+                    if !got.iter().zip(want).all(|(&g, &w)| same(g, w)) {
+                        wrong.push(format!("{label}, {forms}: {x:x?} gives {got:x?}, want {want:x?}"));
+                    }
+                }
+            }
+        }
+        assert!(wrong.is_empty(), "{}", wrong.join("\n"));
+    }
+
     /// Prints, for each kind of input, how many results the GPU gave to
     /// nearest even, toward zero, or otherwise; the first few of the last
     /// two; and returns the inputs that are not nearest even (NaNs aside).

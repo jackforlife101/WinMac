@@ -76,6 +76,8 @@ pub(super) struct Known {
     pub from_int: Set<V>,
     /// Values that are no denormal ([`Mac::fast_flush`]; the module notes).
     pub flushed: Set<V>,
+    /// What [`super::super::bitcode::Module::may_be_infinite`] found.
+    pub infinite: std::collections::HashMap<V, bool>,
 }
 
 impl Lower<'_> {
@@ -216,6 +218,25 @@ impl Lower<'_> {
         let nan3 = self.is_nan(third);
         let nan = self.s.m.bin(c, Bin::Or, ab, nan3);
         self.s.m.select(c, nan, least, median)
+    }
+
+    /// `r`, or `zero` where a factor is zero (`Mac::fast_legacy_mul`): only an infinite or NaN factor makes the
+    /// host's product with zero anything else, so each is tested only where the program makes the other one
+    /// itself ([`Module::may_be_infinite`]); with the switch off every factor is.
+    pub(super) fn legacy_zero(&mut self, a: V, b: V, zero: V, r: V) -> V {
+        let c = self.cur;
+        if a == b {
+            return r;
+        }
+        let none = self.s.m.f32(0);
+        let mut r = r;
+        for (factor, other) in [(b, a), (a, b)] {
+            if self.s.m.may_be_infinite(other, &mut self.known.infinite) {
+                let z = self.s.m.cmp(c, pred::OEQ, factor, none);
+                r = self.s.m.select(c, z, zero, r);
+            }
+        }
+        r
     }
 
     /// `a - floor(a)`, which on the hardware never reaches 1.0: where it
